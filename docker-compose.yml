@@ -1,0 +1,39 @@
+# Two services:
+#   db     - PostgreSQL with the product master data (loaded on first start)
+#   checks - runs the data quality checks against db once, prints the report and stops
+services:
+  db:
+    image: postgres:16
+    container_name: mdq-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"                                # connect from your computer (DBeaver, psql)
+    volumes:
+      - pgdata:/var/lib/postgresql/data            # data survives container restarts
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # .sql files here run on the FIRST start only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  checks:
+    image: postgres:16                             # reused only for its psql client
+    depends_on:
+      db:
+        condition: service_healthy                 # wait until the database is ready
+    environment:
+      PGHOST: db                                   # service name works as a hostname inside the compose network
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      - ./checks:/checks:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/checks/data_quality_checks.sql"]
+    restart: "no"
+
+volumes:
+  pgdata:
